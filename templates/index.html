@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SkiRider</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/osmtogeojson@3.0.0-beta.5/osmtogeojson.js"></script>
+
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            overflow: hidden;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            z-index: 1000;
+            pointer-events: auto;
+            /* Let clicks pass through container */
+        }
+
+        /* Search Bar */
+        #search-container {
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            max-width: 400px;
+            margin: 0 auto;
+            pointer-events: auto;
+        }
+
+        .search-box {
+            display: flex;
+            background: rgba(30, 41, 59, 0.9);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 16px;
+            padding: 8px 12px;
+            outline: none;
+        }
+
+        button.search-btn {
+            background: var(--primary);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: opacity 0.2s;
+        }
+
+        button.search-btn:active {
+            opacity: 0.8;
+        }
+
+        #results {
+            margin-top: 8px;
+            background: rgba(30, 41, 59, 0.95);
+            border-radius: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            display: none;
+            /* Hidden by default */
+        }
+
+        .result-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .result-item:last-child {
+            border-bottom: none;
+        }
+
+        .result-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* HUD Stats */
+        #hud {
+            bottom: 30px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            pointer-events: auto;
+        }
+
+        .stat-card {
+            background: rgba(30, 41, 59, 0.85);
+            backdrop-filter: blur(8px);
+            padding: 15px 25px;
+            border-radius: 16px;
+            text-align: center;
+            min-width: 80px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 800;
+            display: block;
+            color: var(--primary);
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Map Controls */
+        .leaflet-control-zoom {
+            border: none !important;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3) !important;
+        }
+
+        .leaflet-bar a {
+            background-color: rgba(30, 41, 59, 0.9) !important;
+            color: white !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+        }
+
+        .leaflet-bar a:hover {
+            background-color: var(--primary) !important;
+        }
+
+        /* Loading Indicator */
+        #loader {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 20px 40px;
+            border-radius: 50px;
+            z-index: 2000;
+            display: none;
+            font-weight: 500;
+        }
+
+        /* Error Toast */
+        #toast {
+            position: fixed;
+            bottom: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ef4444;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            z-index: 2000;
+            display: none;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Fix terrible focus outline on Leaflet */
+        .leaflet-interactive:focus,
+        .leaflet-marker-icon:focus,
+        .leaflet-marker-shadow:focus,
+        .leaflet-image-layer:focus,
+        .leaflet-pane svg path:focus,
+        path.leaflet-interactive:focus,
+        .leaflet-container :focus {
+            outline: none !important;
+            box-shadow: none !important;
+            -webkit-tap-highlight-color: transparent !important;
+            /* Remove blue tap box on mobile */
+        }
+
+        /* Login View */
+        .full-view {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            z-index: 5000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .login-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-width: 90%;
+            width: 350px;
+        }
+
+        .login-card h1 {
+            margin: 0 0 10px;
+            font-size: 28px;
+            background: linear-gradient(to right, #60a5fa, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .login-card p {
+            color: #94a3b8;
+            margin-bottom: 30px;
+        }
+
+        .login-card input {
+            width: 85%;
+            padding: 12px;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid #334155;
+            color: white;
+            text-align: center;
+            font-size: 16px;
+        }
+
+        /* Buttons */
+        .primary-btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            margin-bottom: 10px;
+            transition: transform 0.1s;
+        }
+
+        .primary-btn:active {
+            transform: scale(0.98);
+        }
+
+        .secondary-btn {
+            background: transparent;
+            color: #94a3b8;
+            border: 1px solid #334155;
+            padding: 10px;
+            width: 100%;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        /* Action Buttons (Sharing) */
+        .action-btn {
+            padding: 10px 20px;
+            border-radius: 30px;
+            color: white;
+            border: none;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+
+        .action-btn.off {
+            background: #3b82f6;
+        }
+
+        .action-btn.on {
+            background: #ef4444;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+            }
+
+            70% {
+                box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+            }
+
+            100% {
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+            }
+        }
+
+        /* Bottom Nav */
+        #bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            background: #0f172a;
+            border-top: 1px solid #1e293b;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            z-index: 4000;
+        }
+
+        .nav-item {
+            color: #64748b;
+            font-size: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+
+        .nav-item.active {
+            color: #3b82f6;
+            font-weight: bold;
+        }
+
+        /* Friend Marker */
+        .friend-marker {
+            background: #10b981;
+            border: 2px solid white;
+            border-radius: 50%;
+            color: white;
+            font-weight: bold;
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            white-space: nowrap;
+            overflow: hidden;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+        }
+
+        .lift-label-wrapper {
+            background: transparent;
+            border: none;
+        }
+
+        .lift-label-text {
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+            text-shadow: 0 0 3px #000, 0 0 2px #000;
+            text-align: center;
+            /* Using transform in inline style, but this helps centering */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+        }
+
+        #hud {
+            bottom: 90px;
+        }
+
+        /* Push HUD up for nav bar */
+    </style>
+</head>
+
+<body>
+
+    <div id="loader">Loading...</div>
+    <div id="toast">Message</div>
+
+    <!-- VIEW: LOGIN -->
+    <div id="view-login" class="full-view" style="display: flex;">
+        <div class="login-card">
+            <h1>SkiRider ⛷️</h1>
+            <p>Track your stats & share location with friends.</p>
+
+            <input id="login-username" placeholder="Username" maxlength="15">
+            <button class="primary-btn" onclick="apiLogin()">Log In</button>
+            <button class="secondary-btn" onclick="apiRegister()">Create Account</button>
+        </div>
+    </div>
+
+    <!-- INFO PANEL (Mobile) -->
+    <div id="info-panel" style="visibility: hidden;">
+        <div class="info-title" id="info-name"></div>
+        <div class="info-meta" id="info-details"></div>
+        <div class="info-meta" style="font-size: 12px; margin-top: 5px; opacity: 0.7;"></div>
+    </div>
+
+    <!-- MAIN UI OVERLAY -->
+    <div id="main-ui" style="display: none;">
+
+        <!-- TOP BAR -->
+        <div id="search-container" class="ui-overlay">
+            <div class="search-box">
+                <input id="q" placeholder="Search ski resort..." onkeyup="if(event.key === 'Enter') search()">
+                <button class="search-btn" onclick="search()">search</button>
+                <button class="search-btn" onclick="findNearby()"
+                    style="margin-left: 5px; background: #64748b;">📍</button>
+            </div>
+            <div id="results"></div>
+
+            <div id="active-skiing-controls" style="display: none; margin-top: 10px; text-align: center;">
+                <button id="btn-share" class="action-btn off" onclick="toggleSharing()">Start Sharing</button>
+            </div>
+        </div>
+
+        <!-- HUD STATS -->
+        <div id="hud" class="ui-overlay">
+            <div class="stat-card">
+                <span class="stat-value" id="speed">0.0</span>
+                <span class="stat-label">km/h</span>
+            </div>
+            <div class="stat-card" onclick="resetStats()">
+                <span class="stat-value" id="max-speed">0.0</span>
+                <span class="stat-label">Max</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="alt">-</span>
+                <span class="stat-label">Alt</span>
+            </div>
+        </div>
+
+        <!-- FRIENDS LIST OVERLAY (Hidden by default) -->
+        <div id="friends-overlay" class="ui-overlay"
+            style="display: none; top: 100px; left: 20px; right: 20px; bottom: 100px; background: rgba(15,23,42,0.95); border-radius: 16px; padding: 20px; overflow-y: auto;">
+            <h2>Friends</h2>
+            <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                <input id="add-friend-id" placeholder="Enter Friend's ID"
+                    style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: white;">
+                <button onclick="apiAddFriend()" class="primary-btn" style="width: auto; padding: 0 20px;">Add</button>
+            </div>
+            <div id="friends-list">loading...</div>
+        </div>
+
+        <!-- PROFILE OVERLAY (Hidden by default) -->
+        <div id="profile-overlay" class="ui-overlay"
+            style="display: none; top: 100px; left: 20px; right: 20px; bottom: 100px; background: rgba(15,23,42,0.95); border-radius: 16px; padding: 20px;">
+            <h2>My Profile</h2>
+            <div style="text-align: center; margin: 30px 0;">
+                <div style="font-size: 14px; color: #94a3b8;">Your User ID</div>
+                <div id="my-user-id" style="font-size: 32px; font-weight: bold; color: #3b82f6; user-select: text;">-
+                </div>
+                <p style="font-size: 12px; opacity: 0.6;">Share this ID with friends so they can add you.</p>
+            </div>
+            <button class="secondary-btn" onclick="logout()">Log Out</button>
+        </div>
+
+        <!-- BOTTOM NAV -->
+        <div id="bottom-nav">
+            <div class="nav-item active" onclick="switchTab('map')">🗺️ Map</div>
+            <div class="nav-item" onclick="switchTab('friends')">👥 Friends</div>
+            <div class="nav-item" onclick="switchTab('profile')">👤 Profile</div>
+        </div>
+
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        // --- State ---
+        let currentUser = null; // { id, username }
+        let isSharing = false;
+        let shareInterval = null;
+        let friendsLayer = L.layerGroup();
+
+        let userMarker = null;
+        let pisteLayer = null;
+        let maxSpeed = parseFloat(localStorage.getItem('ski_max_speed')) || 0.0;
+
+        // Checks if user is already logged in
+        try {
+            const savedUser = localStorage.getItem('ski_user');
+            if (savedUser) {
+                currentUser = JSON.parse(savedUser);
+                showMainUI();
+            }
+        } catch (e) { }
+
+
+        // --- MAP INIT ---
+        const map = L.map('map', { zoomControl: false }).setView([47.0, 13.0], 5);
+        L.control.zoom({ position: 'topright' }).addTo(map);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+        friendsLayer.addTo(map);
+
+        // --- AUTH FUNCTIONS ---
+        function apiLogin() {
+            const username = document.getElementById('login-username').value;
+            if (!username) return showToast("Enter username");
+
+            fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            }).then(r => r.json()).then(data => {
+                if (data.error) return showToast(data.error);
+                currentUser = data;
+                localStorage.setItem('ski_user', JSON.stringify(currentUser));
+                showMainUI();
+            });
+        }
+
+        function apiRegister() {
+            const username = document.getElementById('login-username').value;
+            if (!username) return showToast("Enter username");
+
+            fetch('/api/auth/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            }).then(r => r.json()).then(data => {
+                if (data.error) return showToast(data.error);
+                currentUser = data;
+                localStorage.setItem('ski_user', JSON.stringify(currentUser));
+                showMainUI();
+            });
+        }
+
+        function logout() {
+            localStorage.removeItem('ski_user');
+            location.reload();
+        }
+
+        function showMainUI() {
+            document.getElementById('view-login').style.display = 'none';
+            document.getElementById('main-ui').style.display = 'block';
+            document.getElementById('my-user-id').textContent = currentUser.id;
+            // Load max speed
+            document.getElementById('max-speed').textContent = maxSpeed.toFixed(1);
+        }
+
+        // --- TABS & UI ---
+        function switchTab(tab) {
+            // Hide all overlays
+            document.getElementById('friends-overlay').style.display = 'none';
+            document.getElementById('profile-overlay').style.display = 'none';
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+
+            if (tab === 'map') {
+                // Just show map (interaction is default)
+                document.querySelectorAll('.nav-item')[0].classList.add('active');
+            } else if (tab === 'friends') {
+                document.getElementById('friends-overlay').style.display = 'block';
+                document.querySelectorAll('.nav-item')[1].classList.add('active');
+                loadFriendsList();
+            } else if (tab === 'profile') {
+                document.getElementById('profile-overlay').style.display = 'block';
+                document.querySelectorAll('.nav-item')[2].classList.add('active');
+            }
+        }
+
+        function loadFriendsList() {
+            const list = document.getElementById('friends-list');
+            list.innerHTML = 'Loading...';
+            fetch(`/api/friends?user_id=${currentUser.id}`)
+                .then(r => r.json())
+                .then(friends => {
+                    if (friends.length === 0) {
+                        list.innerHTML = '<div style="opacity:0.6; text-align:center;">No friends yet. Add them by ID!</div>';
+                        return;
+                    }
+                    list.innerHTML = '';
+                    friends.forEach(f => {
+                        const row = document.createElement('div');
+                        row.style.cssText = 'display:flex; justify-content:space-between; padding:10px; border-bottom:1px solid rgba(255,255,255,0.1);';
+                        row.innerHTML = `<span>${f.username}</span> <span style="opacity:0.5; font-size:12px;">ID: ${f.id}</span>`;
+                        list.appendChild(row);
+                    });
+                });
+        }
+
+        function apiAddFriend() {
+            const fid = document.getElementById('add-friend-id').value.trim();
+            if (!fid) return;
+
+            fetch('/api/friends/add', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id: currentUser.id, friend_id: fid })
+            }).then(r => r.json()).then(data => {
+                if (data.error) showToast(data.error);
+                else {
+                    showToast("Friend added!");
+                    document.getElementById('add-friend-id').value = '';
+                    loadFriendsList();
+                }
+            });
+        }
+
+        // --- SHARING ---
+        function toggleSharing() {
+            isSharing = !isSharing;
+            const btn = document.getElementById('btn-share');
+            if (isSharing) {
+                btn.textContent = "Stop Sharing";
+                btn.classList.remove('off');
+                btn.classList.add('on');
+                btn.style.background = '#ef4444'; // Red to stop
+                startLocationSync();
+                showToast("Location Sharing ON");
+            } else {
+                btn.textContent = "Start Sharing";
+                btn.classList.remove('on');
+                btn.classList.add('off');
+                btn.style.background = '#3b82f6'; // Blue to start
+                stopLocationSync();
+                showToast("Location Sharing OFF");
+            }
+        }
+
+        function startLocationSync() {
+            if (shareInterval) clearInterval(shareInterval);
+            // Sync immediately then every 5s
+            syncLocation();
+            shareInterval = setInterval(syncLocation, 5000);
+        }
+
+        function stopLocationSync() {
+            if (shareInterval) clearInterval(shareInterval);
+            friendsLayer.clearLayers();
+        }
+
+        let lastPosition = null;
+
+        function syncLocation() {
+            if (!lastPosition) return;
+
+            // 1. Send my location
+            fetch('/api/location/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    user_id: currentUser.id,
+                    lat: lastPosition.coords.latitude,
+                    lon: lastPosition.coords.longitude,
+                    speed: (lastPosition.coords.speed || 0) * 3.6
+                })
+            }).catch(e => console.warn(e));
+
+            // 2. Get friends locations
+            fetch(`/api/location/friends?user_id=${currentUser.id}`)
+                .then(r => r.json())
+                .then(friends => {
+                    friendsLayer.clearLayers();
+                    friends.forEach(f => {
+                        const icon = L.divIcon({
+                            className: 'friend-marker',
+                            html: `<div>${f.username}</div>`,
+                            iconSize: [40, 40]
+                        });
+                        L.marker([f.lat, f.lon], { icon: icon })
+                            .bindTooltip(`${f.username} (${Math.round(f.speed)} km/h)`)
+                            .addTo(friendsLayer);
+                    });
+                }).catch(e => console.warn(e));
+        }
+
+        // --- EXISTING FUNCTIONS (Modified) ---
+        function loadResort(r) {
+            // Hide search box, show sharing controls
+            document.querySelector('.search-box').style.display = 'none';
+            document.getElementById('active-skiing-controls').style.display = 'block';
+            document.getElementById('results').style.display = 'none';
+
+            // The rest of the original logic...
+            currentResort = r;
+            map.setView([r.lat, r.lon], 14);
+            showLoader(true);
+            if (document.getElementById('info-panel').classList.contains('visible')) deselectFeature();
+
+            fetch(`/api/pistes?name=${encodeURIComponent(r.name)}&lat=${r.lat}&lon=${r.lon}`)
+                .then(res => {
+                    if (!res.ok) throw new Error("API Timeout or Error");
+                    return res.json();
+                })
+                .then(res => {
+                    showLoader(false);
+                    if (res.error) {
+                        showToast(res.error);
+                        return;
+                    }
+                    const geojson = osmtogeojson(res.data);
+                    if (pisteLayer) map.removeLayer(pisteLayer);
+
+                    // Style logic (keeping the lift click logic)
+                    pisteLayer = L.geoJSON(geojson, {
+                        filter: function (feature) { return feature.geometry.type !== "Point"; },
+                        onEachFeature: function (feature, layer) {
+                            if (feature.properties && feature.properties.aerialway) {
+                                layer.on('click', function (e) {
+                                    L.DomEvent.stopPropagation(e);
+                                    selectFeature(feature, layer);
+                                });
+                                setTimeout(() => { if (layer.bringToFront) layer.bringToFront(); }, 100);
+
+                                // Rotated Label Code
+                                if (feature.properties.name && layer.getLatLngs) {
+                                    // ... (keeping existing rotated label code) ...
+                                    const latlngs = layer.getLatLngs();
+                                    const pts = Array.isArray(latlngs[0]) ? latlngs[0] : latlngs;
+                                    if (pts.length > 1) {
+                                        const p1 = map.project(pts[0]);
+                                        const p2 = map.project(pts[pts.length - 1]);
+                                        let angle = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+                                        const bounds = layer.getBounds();
+                                        const center = bounds.getCenter();
+                                        if (angle > 90 || angle < -90) angle += 180;
+                                        const labelIcon = L.divIcon({
+                                            className: 'lift-label-wrapper',
+                                            html: `<div class="lift-label-text" style="transform: rotate(${angle}deg);">${feature.properties.name}</div>`,
+                                            iconSize: [100, 20],
+                                            iconAnchor: [50, 10]
+                                        });
+                                        L.marker(center, { icon: labelIcon, interactive: false }).addTo(map);
+                                    }
+                                }
+                            }
+                        },
+                        style: function (feature) {
+                            const tags = feature.properties || {};
+                            if (tags['piste:type'] === 'downhill' || tags['piste:type'] === 'sled') {
+                                const diff = tags['piste:difficulty'];
+                                let color = '#111';
+                                if (diff === 'novice' || diff === 'easy') color = '#3b82f6';
+                                else if (diff === 'intermediate') color = '#ef4444';
+                                return { color: color, weight: 3, opacity: 0.9, interactive: false };
+                            }
+                            if (tags.aerialway) {
+                                return { color: '#fbbf24', weight: 4, dashArray: '5, 5', opacity: 1.0, interactive: true };
+                            }
+                            return { color: '#fbbf24', weight: 2, interactive: false };
+                        }
+                    }).addTo(map);
+
+                    if (pisteLayer.getBounds().isValid()) map.fitBounds(pisteLayer.getBounds());
+                })
+                .catch(err => {
+                    showLoader(false);
+                    showToast("Failed to load resort: " + err.message);
+                });
+        }
+
+        // Keeping other functions (search, renderResults, etc.)...
+        // Just updating updateStats to save `lastPosition`
+        function updateStats(position) {
+            lastPosition = position; // Save for sharing
+            const coords = position.coords;
+            let speedKmh = 0;
+            if (coords.speed) speedKmh = coords.speed * 3.6;
+            if (speedKmh > maxSpeed) {
+                maxSpeed = speedKmh;
+                localStorage.setItem('ski_max_speed', maxSpeed);
+            }
+            document.getElementById('speed').textContent = speedKmh.toFixed(1);
+            document.getElementById('max-speed').textContent = maxSpeed.toFixed(1);
+            if (coords.altitude) document.getElementById('alt').textContent = Math.round(coords.altitude);
+
+            const latlng = [coords.latitude, coords.longitude];
+            if (!userMarker) {
+                userMarker = L.circleMarker(latlng, {
+                    radius: 8, fillColor: "#3b82f6", color: "#fff", weight: 2, opacity: 1, fillOpacity: 1
+                }).addTo(map);
+                // Only center once initially to avoid annoying jumping
+            } else {
+                userMarker.setLatLng(latlng);
+            }
+        }
+
+        // Re-implement basic helpers that might have been overwritten by bulk replace
+        function showLoader(show) { document.getElementById('loader').style.display = show ? 'block' : 'none'; }
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg; t.style.display = 'block';
+            setTimeout(() => t.style.display = 'none', 3000);
+        }
+        function selectFeature(feature, layer) {
+            // ... same as before
+            if (window.selectedLayer && pisteLayer) pisteLayer.resetStyle(window.selectedLayer);
+            window.selectedLayer = layer;
+            layer.setStyle({ weight: 6, opacity: 1, color: '#fbbf24' });
+            if (!L.Browser.ie) layer.bringToFront();
+            const props = feature.properties || {};
+            const name = props.name || "Unnamed Lift";
+            let details = `Lift Type: ${props.aerialway || 'Unknown'}`;
+            document.getElementById('info-name').textContent = name;
+            document.getElementById('info-details').textContent = details;
+            document.getElementById('info-panel').classList.add('visible');
+        }
+        function deselectFeature() {
+            if (window.selectedLayer && pisteLayer) { pisteLayer.resetStyle(window.selectedLayer); window.selectedLayer = null; }
+            document.getElementById('info-panel').classList.remove('visible');
+        }
+        function search() { /* ... */ const q = document.getElementById("q").value; if (!q) return; showLoader(true); fetch("/api/search?q=" + encodeURIComponent(q)).then(r => r.json()).then(list => { showLoader(false); renderResults(list); }).catch(e => { showLoader(false); showToast("Fail"); }); }
+        function findNearby() { /* ... */ if (!navigator.geolocation) return showToast("No GPS"); showLoader(true); navigator.geolocation.getCurrentPosition(pos => { const { latitude: lat, longitude: lon } = pos.coords; map.setView([lat, lon], 10); fetch(`/api/search_nearby?lat=${lat}&lon=${lon}`).then(r => r.json()).then(l => { showLoader(false); renderResults(l); }); }, e => showLoader(false)); }
+        function renderResults(list) {
+            const resDiv = document.getElementById("results"); resDiv.innerHTML = "";
+            if (list.length === 0) { showToast("No results"); return; }
+            resDiv.style.display = 'block';
+            list.forEach(r => {
+                const div = document.createElement("div"); div.className = 'result-item';
+                div.innerHTML = `<span>${r.name}</span>`;
+                div.onclick = () => { loadResort(r); saveResort(r); };
+                resDiv.appendChild(div);
+            });
+        }
+        function saveResort(r) { fetch("/api/save_resort", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }); }
+        function resetStats() { if (confirm("Reset?")) { maxSpeed = 0.0; localStorage.setItem('ski_max_speed', 0); } }
+
+        if ("geolocation" in navigator) {
+            navigator.geolocation.watchPosition(updateStats, console.warn, { enableHighAccuracy: true });
+        }
+    </script>
+
+</body>
+
+</html>
